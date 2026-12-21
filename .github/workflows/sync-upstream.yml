@@ -1,0 +1,48 @@
+
+name: Sync upstream nuojiji-relay
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download upstream
+        run: |
+          mkdir -p "$RUNNER_TEMP/upstream"
+          curl -fsSL https://codeload.github.com/wcl20071005/nuojiji-relay/tar.gz/refs/heads/main \
+            | tar -xz -C "$RUNNER_TEMP/upstream" --strip-components=1
+
+      - name: Sync application code
+        run: |
+          rsync -a \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='README.md' \
+            --exclude='wrangler.toml' \
+            "$RUNNER_TEMP/upstream/" ./
+
+          if grep -Fq '[[durable_objects.bindings]]' "$RUNNER_TEMP/upstream/wrangler.toml" \
+            && ! grep -Fq '[[durable_objects.bindings]]' wrangler.toml; then
+            sed -n '/^# 微信 ClawBot 桥接/,$p' "$RUNNER_TEMP/upstream/wrangler.toml" >> wrangler.toml
+          fi
+
+      - name: Commit updates
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "Already up to date."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Sync application code from upstream"
+          git push
